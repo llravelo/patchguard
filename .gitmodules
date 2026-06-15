@@ -1,0 +1,6 @@
+[submodule "patchguard-backend"]
+	path = patchguard-backend
+	url = git@github.com:llravelo/patchguard-backend.git
+[submodule "patchguard-web"]
+	path = patchguard-web
+	url = git@github.com:llravelo/patchguard-web.git
