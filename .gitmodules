@@ -4,3 +4,6 @@
 [submodule "patchguard-web"]
 	path = patchguard-web
 	url = git@github.com:llravelo/patchguard-web.git
+[submodule "patchguard-mobile"]
+	path = patchguard-mobile
+	url = git@github.com:llravelo/patchguard-mobile.git
