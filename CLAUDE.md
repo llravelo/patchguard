@@ -4,14 +4,15 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Repository layout
 
-This directory holds two independent projects (each its own git repo) that together form the PatchGuard road-damage-detection pipeline:
+This is the PatchGuard road-damage-detection monorepo. Each component is its own git repo, wired in here as a git submodule:
 
 - `patchguard-backend/` — FastAPI + Celery backend (Python)
 - `patchguard-web/` — Vite + React + TypeScript dashboard (frontend)
+- `patchguard-mobile/` — iOS SwiftUI app for field data capture (camera + GPS)
 
-`road-damage-detection-backend/` is a separate, older checkout of the backend — not part of active work, do not edit it.
+`road-damage-detection-backend/` is a separate, older checkout of the backend — not part of active work, do not edit it (excluded via root `.gitignore`).
 
-The frontend talks to the backend only via `VITE_API_BASE` + the REST API under `/api/v1`; there is no shared code between them.
+The web and mobile clients talk to the backend only via the REST API under `/api/v1` (web via `VITE_API_BASE`, mobile via `SERVER_BASE_URL`/`MOCK_SERVER_BASE_URL` in `Info.plist`); there is no shared code between them.
 
 ---
 
@@ -93,3 +94,31 @@ Single-page dashboard, `HashRouter`-based (required for PWA/static hosting — U
 
 - Vite rejects requests whose `Host` header isn't `localhost`/the LAN IP. When tunneling the dev server (ngrok, cloudflared), add the tunnel hostname to `server.allowedHosts` in `vite.config.ts` — no wildcard support, list each hostname explicitly. `patchguard.ngrok.dev` is already there.
 - The frontend sends plain `fetch` with no custom headers, so the backend only needs `Access-Control-Allow-Origin` (no preflight) — configured via `CORS_ORIGINS` in the backend `.env`.
+
+---
+
+## Mobile (`patchguard-mobile/`)
+
+### Running
+
+- iOS app: open `PatchGuard/PatchGuard.xcodeproj` in Xcode (16+, iOS 16+), select a signing team, and run on a **physical device** — camera + GPS are required, so the simulator won't work.
+- Mock server (for local dev without hitting the real backend):
+
+```bash
+cd patchguard-mobile/server
+npm install
+npm start   # binds 0.0.0.0:3000
+```
+
+- `Info.plist`'s `TEST_MODE` flag switches between the mock server (`MOCK_SERVER_BASE_URL`, default `http://192.168.0.21:3000`, no auth) and the real backend (`SERVER_BASE_URL`, default `http://192.168.0.28:8000`, Bearer token from `/api/v1/auth/login`). Update both IPs to match your LAN. `NSAllowsArbitraryLoads` is enabled so plain HTTP to local IPs is allowed.
+
+### Architecture
+
+SwiftUI app in `PatchGuard/PatchGuard/` for capturing geo-tagged road imagery in the field:
+
+- `RecordingCoordinator` orchestrates `CameraManager` (AVCaptureSession, configurable 1/2/5 FPS sampling, 1024×1024 center-crop, fixed 1/500s shutter during calibration to reduce motion blur) and `LocationManager` (CoreLocation lat/lon/heading/altitude at best-for-navigation accuracy).
+- `FrameBuffer` accumulates `(JPEG, ImageMetadata)` pairs and flushes in batches (default 10, or on recording stop) to `IngestService`, which POSTs `multipart/form-data` to `/api/v1/images/batch` (`files[]` + `items_json`, matching the backend's batch-upload contract) and then calls `/api/v1/analysis/trigger`.
+- `IngestService` also calls `/api/v1/auth/login` in production mode; `KeychainService` stores the resulting credentials/token securely for reuse across launches.
+- `ContentView` is the main capture UI (live preview, frame counter, GPS indicator, FPS selector, calibrate/record buttons); `LoginView` is shown first in production mode (skipped entirely in test mode).
+
+Note: the `/api/v1/analysis/trigger` call from `IngestService` is a stopgap — remove it once the backend schedules analysis itself via Celery Beat instead of relying on the client to trigger it.
